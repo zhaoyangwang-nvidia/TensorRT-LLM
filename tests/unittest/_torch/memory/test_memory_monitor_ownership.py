@@ -615,7 +615,18 @@ def test_runtime_claims_attribute_buffers_and_attention_workspaces(
     xqa_addr = 0x6000_0000
     csa2_tile_addr = 0x6200_0000
     csa2_family_addr = 0x6400_0000
+    qsa_ws_addr = 0x6600_0000
+    qsa_unmanaged_addr = 0x6800_0000
+    qsa_indptr_addr = 0x6A00_0000
+    from tensorrt_llm._torch.attention.backends.sparse.qsa import prims_ts_core as qsa_mod
+
     monkeypatch.setitem(fi_backend_mod._xqa_workspaces, 0, _fake_cuda(xqa_addr, nbytes=128 * MB))
+    fake_qsa_core = SimpleNamespace(
+        _workspace=_fake_cuda(qsa_ws_addr, nbytes=size),
+        _unmanaged_graph_resources={1: (object(), _fake_cuda(qsa_unmanaged_addr, nbytes=size))},
+        _qo_indptr={(0, 8): _fake_cuda(qsa_indptr_addr, nbytes=size)},
+    )
+    monkeypatch.setattr(qsa_mod, "_CORE", fake_qsa_core)
     csa2_md = _WeakObj(
         _csa2_query_tiles={
             ("k",): SimpleNamespace(workspace=_fake_cuda(csa2_tile_addr, nbytes=size))
@@ -627,6 +638,9 @@ def test_runtime_claims_attribute_buffers_and_attention_workspaces(
     assert (xqa_addr, ATTENTION_WORKSPACE) in backend_claims
     assert (csa2_tile_addr, ATTENTION_WORKSPACE) in backend_claims
     assert (csa2_family_addr, ATTENTION_WORKSPACE) in backend_claims
+    assert (qsa_ws_addr, ATTENTION_WORKSPACE) in backend_claims
+    assert (qsa_unmanaged_addr, ATTENTION_WORKSPACE) in backend_claims
+    assert (qsa_indptr_addr, ATTENTION_WORKSPACE) in backend_claims
     del csa2_md
     gc.collect()
 
