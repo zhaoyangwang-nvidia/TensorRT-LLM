@@ -97,6 +97,8 @@ l0_a100:
     - unittest/_torch/sampler/test_watermark.py
     - unittest/_torch/sampler/test_logits_logprobs.py
     - unittest/_torch/sampler/test_nonfinite_logits.py
+    # These disaggregation/pyexecutor files are ignored on H100 (l0_h100.yml) so they run
+    # once before merge on A100; change both lists together.
     - unittest/_torch/disaggregation/test_disagg_index_mapper_early_release.py
     - unittest/_torch/pyexecutor/kv_cache/sharing
     - unittest/_torch/pyexecutor/kv_cache/test_kv_cache_v2_branch_snapshot.py
