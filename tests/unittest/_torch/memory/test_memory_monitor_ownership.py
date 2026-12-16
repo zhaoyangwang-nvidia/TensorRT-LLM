@@ -615,19 +615,54 @@ def test_runtime_claims_attribute_buffers_and_attention_workspaces(
     xqa_addr = 0x6000_0000
     csa2_tile_addr = 0x6200_0000
     csa2_family_addr = 0x6400_0000
+    csa2_arena_addr = 0x6600_0000
+    fmha_plan_addr = 0x6800_0000
+    beam_ws_addr = 0x6A00_0000
+    gqa_split_addr = 0x6C00_0000
+    gqa_rep_addr = 0x6E00_0000
+    mp_overlay_addr = 0x7000_0000
+    from tensorrt_llm._torch.attention.backends.fmha import beam_shared_prefix as beam_mod
+    from tensorrt_llm._torch.attention.backends.fmha import gqa_kv_replica_fused as gqa_rep_mod
+    from tensorrt_llm._torch.attention.backends.fmha import gqa_split_kv_decode as gqa_split_mod
+    from tensorrt_llm._torch.attention.backends.sparse import mixed_precision_high_rows as mp_mod
+
     monkeypatch.setitem(fi_backend_mod._xqa_workspaces, 0, _fake_cuda(xqa_addr, nbytes=128 * MB))
+    beam_mgr = _WeakObj()
+    monkeypatch.setattr(beam_mod, "_float_workspace", beam_mod.weakref.WeakKeyDictionary())
+    beam_mod._float_workspace[beam_mgr] = _fake_cuda(beam_ws_addr, nbytes=128 * MB)
+    monkeypatch.setattr(
+        gqa_split_mod, "_BUFFERS", {0: (_fake_cuda(gqa_split_addr, nbytes=size), object())}
+    )
+    monkeypatch.setattr(
+        gqa_rep_mod,
+        "_STATES",
+        {0: SimpleNamespace(workspace=_fake_cuda(gqa_rep_addr, nbytes=size), counters=None)},
+    )
+    monkeypatch.setattr(
+        mp_mod, "_overlay_claims", {0: (_fake_cuda(mp_overlay_addr, nbytes=size), 1)}
+    )
     csa2_md = _WeakObj(
         _csa2_query_tiles={
             ("k",): SimpleNamespace(workspace=_fake_cuda(csa2_tile_addr, nbytes=size))
         },
         _csa2_family_workspaces={("f",): _fake_cuda(csa2_family_addr, nbytes=size)},
+        _csa2_prims_ts_arenas={("bank", 0): _fake_cuda(csa2_arena_addr, nbytes=size)},
+        fmha_plan_caches={
+            "prims_ts_sparse_mla_ws": {"buffer": _fake_cuda(fmha_plan_addr, nbytes=size)}
+        },
     )
     assert claim_attention_metadata(csa2_md) is True
     backend_claims = claimed_runtime_storages(device_index=0)
     assert (xqa_addr, ATTENTION_WORKSPACE) in backend_claims
     assert (csa2_tile_addr, ATTENTION_WORKSPACE) in backend_claims
     assert (csa2_family_addr, ATTENTION_WORKSPACE) in backend_claims
-    del csa2_md
+    assert (csa2_arena_addr, ATTENTION_WORKSPACE) in backend_claims
+    assert (fmha_plan_addr, ATTENTION_WORKSPACE) in backend_claims
+    assert (beam_ws_addr, ATTENTION_WORKSPACE) in backend_claims
+    assert (gqa_split_addr, ATTENTION_WORKSPACE) in backend_claims
+    assert (gqa_rep_addr, ATTENTION_WORKSPACE) in backend_claims
+    assert (mp_overlay_addr, ATTENTION_WORKSPACE) in backend_claims
+    del csa2_md, beam_mgr
     gc.collect()
 
     entries = {e.category: e for e in _tag_entries(totals)}
