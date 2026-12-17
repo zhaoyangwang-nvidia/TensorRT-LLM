@@ -616,6 +616,8 @@ def test_runtime_claims_attribute_buffers_and_attention_workspaces(
     csa2_tile_addr = 0x6200_0000
     csa2_family_addr = 0x6400_0000
     csa2_arena_addr = 0x8000_0000
+    csa2_own_scratch_addr = 0x8004_0000
+    csa2_swa_view_addr = 0x8008_0000
     fmha_plan_addr = 0x8020_0000
     fmha_bs_route_addr = 0x8040_0000
     fmha_bs_offsets_addr = 0x8060_0000
@@ -628,6 +630,7 @@ def test_runtime_claims_attribute_buffers_and_attention_workspaces(
     fmha_sp_prefix_q_addr = 0x8140_0000
     fmha_sp_tail_split_addr = 0x8160_0000
     beam_ws_addr = 0x8180_0000
+    other_beam_ws_addr = 0x8190_0000
     gqa_split_addr = 0x81A0_0000
     gqa_rep_addr = 0x81C0_0000
     gqa_partial_o_addr = 0x81E0_0000
@@ -641,8 +644,10 @@ def test_runtime_claims_attribute_buffers_and_attention_workspaces(
 
     monkeypatch.setitem(fi_backend_mod._xqa_workspaces, 0, _fake_cuda(xqa_addr, nbytes=128 * MB))
     beam_mgr = _WeakObj()
+    other_beam_mgr = _WeakObj()
     monkeypatch.setattr(beam_mod, "_float_workspace", beam_mod.weakref.WeakKeyDictionary())
     beam_mod._float_workspace[beam_mgr] = _fake_cuda(beam_ws_addr, nbytes=128 * MB)
+    beam_mod._float_workspace[other_beam_mgr] = _fake_cuda(other_beam_ws_addr, nbytes=128 * MB)
     monkeypatch.setattr(
         gqa_split_mod, "_BUFFERS", {0: (_fake_cuda(gqa_split_addr, nbytes=size), object())}
     )
@@ -689,11 +694,16 @@ def test_runtime_claims_attribute_buffers_and_attention_workspaces(
         )
     )
     csa2_md = _WeakObj(
+        kv_cache_manager=beam_mgr,
         _csa2_query_tiles={
             ("k",): SimpleNamespace(workspace=_fake_cuda(csa2_tile_addr, nbytes=size))
         },
         _csa2_family_workspaces={("f",): _fake_cuda(csa2_family_addr, nbytes=size)},
         _csa2_prims_ts_arenas={("bank", 0): _fake_cuda(csa2_arena_addr, nbytes=size)},
+        _csa2_buffers={
+            "scratch": _fake_cuda(csa2_own_scratch_addr, nbytes=1),
+            "swa_pages/0": _fake_cuda(csa2_swa_view_addr),
+        },
         fmha_plan_caches={
             "prims_ts_sparse_mla_ws": {"buffer": _fake_cuda(fmha_plan_addr, nbytes=size)},
             "prims_ts_block_sparse": {("k",): bs_wrapper},
@@ -706,6 +716,8 @@ def test_runtime_claims_attribute_buffers_and_attention_workspaces(
     assert (csa2_tile_addr, ATTENTION_WORKSPACE) in backend_claims
     assert (csa2_family_addr, ATTENTION_WORKSPACE) in backend_claims
     assert (csa2_arena_addr, ATTENTION_WORKSPACE) in backend_claims
+    assert (csa2_own_scratch_addr, ATTENTION_WORKSPACE) in backend_claims
+    assert (csa2_swa_view_addr, ATTENTION_WORKSPACE) not in backend_claims
     assert (fmha_plan_addr, ATTENTION_WORKSPACE) in backend_claims
     assert (fmha_bs_route_addr, ATTENTION_WORKSPACE) in backend_claims
     assert (fmha_bs_offsets_addr, ATTENTION_WORKSPACE) in backend_claims
@@ -718,12 +730,13 @@ def test_runtime_claims_attribute_buffers_and_attention_workspaces(
     assert (fmha_sp_prefix_q_addr, ATTENTION_WORKSPACE) in backend_claims
     assert (fmha_sp_tail_split_addr, ATTENTION_WORKSPACE) in backend_claims
     assert (beam_ws_addr, ATTENTION_WORKSPACE) in backend_claims
+    assert (other_beam_ws_addr, ATTENTION_WORKSPACE) not in backend_claims
     assert (gqa_split_addr, ATTENTION_WORKSPACE) in backend_claims
     assert (gqa_rep_addr, ATTENTION_WORKSPACE) in backend_claims
     assert (gqa_partial_o_addr, ATTENTION_WORKSPACE) in backend_claims
     assert (gqa_partial_lse_addr, ATTENTION_WORKSPACE) in backend_claims
     assert (mp_overlay_addr, ATTENTION_WORKSPACE) in backend_claims
-    del csa2_md, beam_mgr
+    del csa2_md, beam_mgr, other_beam_mgr
     gc.collect()
 
     entries = {e.category: e for e in _tag_entries(totals)}
